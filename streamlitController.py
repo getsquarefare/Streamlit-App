@@ -60,7 +60,17 @@ def main():
 
     st.caption(f"Backend: `{LANDING_PAGE_API_URL}`")
 
-    refresh_landing_page_cache_button = st.button("Refresh Landing Page Cache")
+    st.markdown("**Before refreshing, confirm:**")
+    refresh_checklist = [
+        st.checkbox("Dish images are added", key="refresh_check_dish_images"),
+        st.checkbox("Add-on items category is updated correctly", key="refresh_check_addon_category"),
+        st.checkbox("Veggies and starches variants list is updated", key="refresh_check_veggie_starch_variants"),
+    ]
+    refresh_ready = all(refresh_checklist)
+    if not refresh_ready:
+        st.caption("Check all items above to enable the refresh.")
+
+    refresh_landing_page_cache_button = st.button("Refresh Landing Page Cache", disabled=not refresh_ready)
     if refresh_landing_page_cache_button:
         try:
             with st.spinner('Refreshing caches...'):
