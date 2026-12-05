@@ -63,6 +63,7 @@ def main():
     st.markdown("**Before refreshing, confirm:**")
     refresh_checklist = [
         st.checkbox("Dish images are added", key="refresh_check_dish_images"),
+        st.checkbox("Dish prices are updated", key="refresh_check_dish_prices"),
         st.checkbox("Add-on items category is updated correctly", key="refresh_check_addon_category"),
         st.checkbox("Veggies and starches variants list is updated", key="refresh_check_veggie_starch_variants"),
     ]
