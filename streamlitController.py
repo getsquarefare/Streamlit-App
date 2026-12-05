@@ -265,7 +265,10 @@ def main():
                     )
                     st.success(f"Excel file generated successfully in {elapsed_str}!")
 
-            if st.button("Get ClientServings"):
+            clientservings_position_ready = st.checkbox("I have generated Position Id", key="clientservings_check_position_id")
+            if not clientservings_position_ready:
+                st.caption("Check the item above to enable the generator.")
+            if st.button("Get ClientServings", disabled=not clientservings_position_ready):
                 progress = {"status": "Starting…", "done": 0, "total": 0}
                 st.session_state.clientservings_progress = progress
                 task = CancellableTask(lambda cancel_event=None: generate_clientservings_excel(db, progress=progress))
@@ -544,8 +547,10 @@ def main():
             st.stop()
         
         # Generate button
-        st.markdown("⚠️ Make sure you grouped orders by Dish ID and generate position id in Airtable, before running this generator")
-        dish_sticker_generate_button = st.button("I have applied position id, lets get Dish Stickers")
+        dish_sticker_position_ready = st.checkbox("I have generated Position Id", key="dish_sticker_check_position_id")
+        if not dish_sticker_position_ready:
+            st.caption("Check the item above to enable the generator.")
+        dish_sticker_generate_button = st.button("Get Dish Stickers", disabled=not dish_sticker_position_ready)
         
         if dish_sticker_generate_button:
             try:
@@ -633,7 +638,6 @@ def main():
             st.stop()
 
         # Generate button for Barcode stickers
-        st.markdown("⚠️ Make sure you grouped orders by Dish ID and generate position id in Airtable, before running this generator")
 
         barcode_task = st.session_state.get("barcode_task")
 
@@ -698,7 +702,10 @@ def main():
                                 key="barcode_download"
                             )
 
-            if st.button("I have applied position id, lets get Barcode Dish Stickers"):
+            barcode_position_ready = st.checkbox("I have generated Position Id", key="barcode_check_position_id")
+            if not barcode_position_ready:
+                st.caption("Check the item above to enable the generator.")
+            if st.button("Get Barcode Dish Stickers", disabled=not barcode_position_ready):
                 if len(qr_prs_file.slides) == 0:
                     st.error("The Barcode template contains no slides. Please use a valid template.")
                     st.stop()
