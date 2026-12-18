@@ -11,6 +11,7 @@ MAX_SPECIAL_FRUIT_SNACK_DISH_VEGGIES_GRAM = 220
 MAX_VEGGIES_GRAM = 300
 MAX_STARCH_GRAM = 280
 MIN_STARCH_GRAM = 50
+DOUBLE_SAUCE_ELIGIBLE_BASE_GRAMS = 20
 MAX_PROTEIN_PER_TYPE = {"meat": 200, "fish": 220, "tofu": 250, "vegan": 200}
 
 class NewDishOptimizer:
@@ -149,6 +150,12 @@ class NewDishOptimizer:
             for key, value in requirements.items()
             if key in key_mapping and value is not None
         }
+
+    def get_sauce_scaler(self, ingredient):
+        """Sauce scaler: 2 for double-sauce customers if the sauce's original grams is 20g, else 1."""
+        if self.double_sauce and abs(ingredient.get('baseGrams', 0) - DOUBLE_SAUCE_ELIGIBLE_BASE_GRAMS) < 0.01:
+            return 2
+        return 1.0
 
     def get_effective_grams(self, ingredient):
         """Calculate effective grams based on base grams and scaler."""
@@ -1066,10 +1073,7 @@ class NewDishOptimizer:
         elif (len(unique_components) <= 2) and not self.is_special_yogurt_protein:
             for item in recipe:
                 if item['component'] == 'sauce':
-                    if self.double_sauce:
-                        item['scaler'] = 2
-                    else:
-                        item['scaler'] = 1.0
+                    item['scaler'] = self.get_sauce_scaler(item)
                 elif item['component'] == 'garnish':
                     item['scaler'] = 1.0
                 else:
@@ -1088,10 +1092,7 @@ class NewDishOptimizer:
         if initial_nutrition['kcal'] > 0:
             for ing in recipe:
                 if ing['component'] == 'sauce':
-                    if self.double_sauce:
-                        ing['scaler'] = 2
-                    else:
-                        ing['scaler'] = 1.0
+                    ing['scaler'] = self.get_sauce_scaler(ing)
                 elif ing['component'] == 'garnish':
                     ing['scaler'] = 1.0
                 # Apply fixed grams first - these override all other constraints
