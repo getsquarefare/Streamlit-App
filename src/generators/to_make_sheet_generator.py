@@ -198,6 +198,7 @@ def group_ingredients_by_component(db,client_servings):
 
     # Special handling for snacks
     snack_dishes = {}  # Will store snack dishes and their total grams
+    snack_order_counts = {}  # Number of servings (orders) each snack item appears in
     snack_ingredients = set()  # Track all ingredients that come from snacks
 
 
@@ -268,6 +269,8 @@ def group_ingredients_by_component(db,client_servings):
        
         # Process each ingredient in Modified Recipe Details
         total_grams = 0
+        # (section, ingredient) pairs already counted toward '# of Orders' for this serving
+        counted_in_serving = set()
         for ingredient_name, grams in modified_recipe.items():
 
             # Remove ID prefix from ingredient name (e.g. "16137 Hummus" -> "Hummus")
@@ -278,6 +281,9 @@ def group_ingredients_by_component(db,client_servings):
                 if dish_name not in snack_dishes:
                     snack_dishes[dish_name] = 0
                 snack_dishes[dish_name] += grams
+                if ('Snack', dish_name) not in counted_in_serving:
+                    snack_order_counts[dish_name] = snack_order_counts.get(dish_name, 0) + 1
+                    counted_in_serving.add(('Snack', dish_name))
                 continue
 
             # Determine component type based on mapping
@@ -317,10 +323,14 @@ def group_ingredients_by_component(db,client_servings):
 
                 if clean_ingredient_name not in ingredient_summary[target_section]:
                     ingredient_summary[target_section][clean_ingredient_name] = {
-                        'total_grams': 0
+                        'total_grams': 0,
+                        'order_count': 0
                     }
 
                 ingredient_summary[target_section][clean_ingredient_name]['total_grams'] += final_grams
+                if (target_section, clean_ingredient_name) not in counted_in_serving:
+                    ingredient_summary[target_section][clean_ingredient_name]['order_count'] += 1
+                    counted_in_serving.add((target_section, clean_ingredient_name))
             
             # Special handling for sauce - count quantities instead of grams
             elif component_type == 'Sauce':
@@ -337,15 +347,22 @@ def group_ingredients_by_component(db,client_servings):
                 if clean_ingredient_name not in snack_dishes:
                     snack_dishes[clean_ingredient_name] = 0
                 snack_dishes[clean_ingredient_name] += final_grams
+                if ('Snack', clean_ingredient_name) not in counted_in_serving:
+                    snack_order_counts[clean_ingredient_name] = snack_order_counts.get(clean_ingredient_name, 0) + 1
+                    counted_in_serving.add(('Snack', clean_ingredient_name))
                 continue
 
             else:
                 if clean_ingredient_name not in ingredient_summary[component_type]:
                     ingredient_summary[component_type][clean_ingredient_name] = {
-                        'total_grams': 0
+                        'total_grams': 0,
+                        'order_count': 0
                     }
 
                 ingredient_summary[component_type][clean_ingredient_name]['total_grams'] += final_grams
+                if (component_type, clean_ingredient_name) not in counted_in_serving:
+                    ingredient_summary[component_type][clean_ingredient_name]['order_count'] += 1
+                    counted_in_serving.add((component_type, clean_ingredient_name))
 
         # Count each garnish once per meal it appears in
         for garnish in {name.strip() for name in garnish_names if name.strip()}:
@@ -359,7 +376,7 @@ def group_ingredients_by_component(db,client_servings):
 
     # Add snack dishes to the summary
     ingredient_summary['Snack'] = {
-        dish: {'total_grams': grams}
+        dish: {'total_grams': grams, 'order_count': snack_order_counts.get(dish, 0)}
         for dish, grams in snack_dishes.items()
     }
 
@@ -373,6 +390,7 @@ def group_ingredients_by_component(db,client_servings):
         if ingredient_name in breakfast_meats:
             # Add the lunch/dinner meat quantity to breakfast meat
             breakfast_meats[ingredient_name]['total_grams'] += lunch_dinner_meats[ingredient_name]['total_grams']
+            breakfast_meats[ingredient_name]['order_count'] += lunch_dinner_meats[ingredient_name]['order_count']
             # Mark for removal from lunch/dinner meat
             duplicates_to_remove.append(ingredient_name)
             logger.info(f"Consolidated duplicate ingredient '{ingredient_name}' into Breakfast Meat section")
@@ -660,7 +678,7 @@ def create_to_make_sheet_excel(ingredient_summary):
             ingredients = ingredient_summary[component_type]
 
             # Column headers for this component
-            headers = ['Ingredient', 'Preparation', 'Uncooked (g)','uncooked (lbs)'] if component_type != 'Garnish' else ['Garnish', '# of Meals']
+            headers = ['Ingredient', 'Preparation', 'Uncooked (g)','uncooked (lbs)', '# of Orders'] if component_type != 'Garnish' else ['Garnish', '# of Meals']
             for col, header in enumerate(headers, 1):
                 cell = ws.cell(row=left_row, column=col)
                 if col == 1:  # First column (Ingredient)
@@ -702,9 +720,9 @@ def create_to_make_sheet_excel(ingredient_summary):
                     # Cluster sub-header with lighter background
                     ws.cell(row=left_row, column=1, value=cluster_name).font = Font(bold=True, size=12)
                     ws.cell(row=left_row, column=1).alignment = Alignment(horizontal='left', vertical='center')
-                    ws.merge_cells(start_row=left_row, start_column=1, end_row=left_row, end_column=4)
+                    ws.merge_cells(start_row=left_row, start_column=1, end_row=left_row, end_column=5)
                     ws.cell(row=left_row, column=1).border = thin_border
-                    ws.cell(row=left_row, column=4).border = thin_border
+                    ws.cell(row=left_row, column=5).border = thin_border
                     ws.cell(row=left_row, column=1).fill = PatternFill(start_color="FFF2CC", end_color="FFF2CC", fill_type="solid")  # Light purple
                     left_row += 1
 
@@ -713,6 +731,7 @@ def create_to_make_sheet_excel(ingredient_summary):
                         ws.cell(row=left_row, column=1, value=item_name).font = ingredient_font
                         ws.cell(row=left_row, column=3, value=round(data['total_grams'], 1)).font = ingredient_font
                         ws.cell(row=left_row, column=4, value=round(data['total_grams']/453.592, 2)).font = ingredient_font
+                        ws.cell(row=left_row, column=5, value=data.get('order_count', 0)).font = ingredient_font
 
                         # Apply borders to all cells in the row
                         for col in range(1, len(headers) + 1):
@@ -729,6 +748,7 @@ def create_to_make_sheet_excel(ingredient_summary):
                     ws.cell(row=left_row, column=1, value=item_name).font = ingredient_font
                     ws.cell(row=left_row, column=3, value=round(data['total_grams'], 1)).font = ingredient_font
                     ws.cell(row=left_row, column=4, value=round(data['total_grams']/453.592, 2)).font = ingredient_font
+                    ws.cell(row=left_row, column=5, value=data.get('order_count', 0)).font = ingredient_font
 
                     # Apply borders to all cells in the row
                     for col in range(1, len(headers) + 1):
@@ -738,7 +758,7 @@ def create_to_make_sheet_excel(ingredient_summary):
                     left_row += 1
             left_row += 1
 
-        right_section_starting_column = 6
+        right_section_starting_column = 7
         # Process right column sections
         for component_type in right_sections:
             if component_type == 'Meat':
@@ -750,7 +770,7 @@ def create_to_make_sheet_excel(ingredient_summary):
                     continue
 
                 # Main Meat header
-                headers = ['Ingredient', 'Preparation', 'Uncooked (g)','uncooked (lbs)']
+                headers = ['Ingredient', 'Preparation', 'Uncooked (g)','uncooked (lbs)', '# of Orders']
 
                 for col, header in enumerate(headers, 1):
                     cell = ws.cell(row=right_row, column=right_section_starting_column + col - 1)
@@ -781,6 +801,7 @@ def create_to_make_sheet_excel(ingredient_summary):
                         ws.cell(row=right_row, column=right_section_starting_column, value=item_name).font = ingredient_font
                         ws.cell(row=right_row, column=right_section_starting_column + 2, value=round(data['total_grams'], 1)).font = ingredient_font
                         ws.cell(row=right_row, column=right_section_starting_column + 3, value=round(data['total_grams']/453.592, 2)).font = ingredient_font
+                        ws.cell(row=right_row, column=right_section_starting_column + 4, value=data.get('order_count', 0)).font = ingredient_font
 
                         for col in range(right_section_starting_column, right_section_starting_column + len(headers)):
                             ws.cell(row=right_row, column=col).border = thin_border
@@ -807,9 +828,9 @@ def create_to_make_sheet_excel(ingredient_summary):
 
                         # Cluster sub-header with lighter background
                         ws.cell(row=right_row, column=right_section_starting_column, value=cluster_name).font = Font(bold=True, size=12)
-                        ws.merge_cells(start_row=right_row, start_column=right_section_starting_column, end_row=right_row, end_column=right_section_starting_column + 3)
+                        ws.merge_cells(start_row=right_row, start_column=right_section_starting_column, end_row=right_row, end_column=right_section_starting_column + 4)
                         ws.cell(row=right_row, column=right_section_starting_column).alignment = Alignment(horizontal='left', vertical='center')
-                        ws.cell(row=right_row, column=right_section_starting_column+3).border = thin_border
+                        ws.cell(row=right_row, column=right_section_starting_column+4).border = thin_border
                         ws.cell(row=right_row, column=right_section_starting_column).border = thin_border
                         ws.cell(row=right_row, column=right_section_starting_column).fill = PatternFill(start_color="FFF2CC", end_color="FFF2CC", fill_type="solid")  # Light yellow
                         right_row += 1
@@ -819,6 +840,7 @@ def create_to_make_sheet_excel(ingredient_summary):
                             ws.cell(row=right_row, column=right_section_starting_column, value=item_name).font = ingredient_font
                             ws.cell(row=right_row, column=right_section_starting_column + 2, value=round(data['total_grams'], 1)).font = ingredient_font
                             ws.cell(row=right_row, column=right_section_starting_column + 3, value=round(data['total_grams']/453.592, 2)).font = ingredient_font
+                            ws.cell(row=right_row, column=right_section_starting_column + 4, value=data.get('order_count', 0)).font = ingredient_font
 
                             for col in range(right_section_starting_column, right_section_starting_column + len(headers)):
                                 ws.cell(row=right_row, column=col).border = thin_border
@@ -834,7 +856,7 @@ def create_to_make_sheet_excel(ingredient_summary):
                 ingredients = ingredient_summary[component_type]
 
                 # Column headers for this component
-                headers = ['Ingredient', 'Preparation', 'Uncooked (g)','uncooked (lbs)']
+                headers = ['Ingredient', 'Preparation', 'Uncooked (g)','uncooked (lbs)', '# of Orders']
 
                 for col, header in enumerate(headers, 1):
                     cell = ws.cell(row=right_row, column=col + right_section_starting_column - 1)  # Start from column G (7)
@@ -857,6 +879,7 @@ def create_to_make_sheet_excel(ingredient_summary):
                     ws.cell(row=right_row, column=right_section_starting_column, value=item_name).font = ingredient_font
                     ws.cell(row=right_row, column=right_section_starting_column + 2, value=round(data['total_grams'], 1)).font = ingredient_font
                     ws.cell(row=right_row, column=right_section_starting_column + 3, value=round(data['total_grams']/453.592, 2)).font = ingredient_font
+                    ws.cell(row=right_row, column=right_section_starting_column + 4, value=data.get('order_count', 0)).font = ingredient_font
                     # Apply borders to all cells in the row
                     for col in range(right_section_starting_column, right_section_starting_column + len(headers)):
                         ws.cell(row=right_row, column=col).border = thin_border
@@ -902,7 +925,7 @@ def create_to_make_sheet_excel(ingredient_summary):
 
         # Process Snack section (starting at the same row as Sauce)
         if 'Snack' in ingredient_summary and ingredient_summary['Snack']:
-            snack_headers = ['Snack', 'Total Grams (g)','Total Grams (lbs)']
+            snack_headers = ['Snack', 'Total Grams (g)','Total Grams (lbs)', '# of Orders']
             start_col = right_section_starting_column + 3 
 
             for col, header in enumerate(snack_headers, 1):
@@ -929,6 +952,8 @@ def create_to_make_sheet_excel(ingredient_summary):
                         column=start_col + 1, value=round(data['total_grams'], 1)).font = ingredient_font
                 ws.cell(row=bottom_row - len(ingredient_summary['Sauce'].items()) + 1 if 'Sauce' in ingredient_summary else bottom_row + 1, 
                         column=start_col + 2, value=round(data['total_grams']/453.592, 2)).font = ingredient_font
+                ws.cell(row=bottom_row - len(ingredient_summary['Sauce'].items()) + 1 if 'Sauce' in ingredient_summary else bottom_row + 1, 
+                        column=start_col + 3, value=data.get('order_count', 0)).font = ingredient_font
                 # Apply borders to all cells in the row
                 for col in range(start_col, start_col + len(snack_headers)):
                     ws.cell(row=bottom_row - len(ingredient_summary['Sauce'].items()) + 1 if 'Sauce' in ingredient_summary else bottom_row + 1, 
