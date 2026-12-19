@@ -30,7 +30,7 @@ VIEW = "viwDpTtU0qaT9NcvG"
 PORTION_PER_BAG = 6.8
 STICKERS_PER_BAG = 2
 
-DEFAULT_BAG_TEMPLATE = BASE_DIR / "template" / "Shipping_Sticker_Template_v3.pptx"
+DEFAULT_BAG_TEMPLATE = BASE_DIR / "template" / "Shipping_Sticker_Template_v4.pptx"
 SNOWFLAKE_IMAGE = BASE_DIR / "template" / "snowflake.png"
 SNOWFLAKE_GLYPH = "❄"
 NAME_FONT_PT = 40
@@ -308,6 +308,10 @@ def process_order_data(db):
                 "Household Members": household_members,
                 "Stickers Needed": STICKERS_PER_BAG,
                 "Bag Barcode": make_bag_barcode(shipping_info, chunk_index),
+                # Same person + address + delivery date split into several bags:
+                # first bag blank, then "2", "3", ...
+                "Bag Index": chunk_index,
+                "Bag Number": str(chunk_index + 1) if chunk_index > 0 else "",
             }
             shipping_list.append(bag)
 
@@ -323,6 +327,8 @@ def process_order_data(db):
         return (
             zone_sort,
             str(bag.get("Shipping Name", "")).strip().lower(),
+            str(bag.get("Delivery Date", "")).strip(),
+            bag.get("Bag Index", 0),
             str(bag.get("Bag Barcode", "")).strip().lower(),
         )
 
@@ -902,9 +908,26 @@ def upsert_bag_to_airtable(db, shipping_info):
         logger.warning(f"Could not write bag {shipping_info['Bag Barcode']} to Airtable: {e}")
 
 
+BAG_NUMBER_PLACEHOLDER = "Bag Number"
+
+
+def populate_bag_number(slide, bag_number):
+    """Replace the template's 'Bag Number' text, keeping its formatting."""
+    for shape in slide.shapes:
+        if not shape.has_text_frame or shape.text_frame.text.strip() != BAG_NUMBER_PLACEHOLDER:
+            continue
+        paragraph = shape.text_frame.paragraphs[0]
+        if paragraph.runs:
+            paragraph.runs[0].text = str(bag_number)
+            for run in paragraph.runs[1:]:
+                run.text = ""
+        else:
+            paragraph.text = str(bag_number)
+
+
 def create_shipping_stickers_barcode_ppt(db, shipping_list, template_path=None):
     if template_path is None:
-        template_path = BASE_DIR / "template" / "Shipping_Sticker_Template_v3.pptx"
+        template_path = BASE_DIR / "template" / "Shipping_Sticker_Template_v4.pptx"
 
     prs = Presentation(str(template_path))
 
@@ -921,6 +944,8 @@ def create_shipping_stickers_barcode_ppt(db, shipping_list, template_path=None):
             slide = copy_slide(template_slide, prs)
             populate_sticker(slide, shipping_info, shipping_info.get("Ice Pack Required", False))
             add_code128_barcode(slide, prs, shipping_info["Bag Barcode"])
+            # Last: an emptied Bag Number box would look like the name's white block to the layout code.
+            populate_bag_number(slide, shipping_info.get("Bag Number", ""))
             total_stickers += 1
 
         upsert_bag_to_airtable(db, shipping_info)
@@ -940,7 +965,7 @@ def create_shipping_stickers_barcode_ppt(db, shipping_list, template_path=None):
 
 
 def generate_shipping_stickers_barcode(db):
-    template_path = BASE_DIR / "template" / "Shipping_Sticker_Template_v3.pptx"
+    template_path = BASE_DIR / "template" / "Shipping_Sticker_Template_v4.pptx"
 
     shipping_list = process_order_data(db)
 
